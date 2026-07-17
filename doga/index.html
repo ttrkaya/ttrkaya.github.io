@@ -1,0 +1,1043 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>A Sad Dog Life</title>
+<style>
+  html, body {
+    margin: 0;
+    padding: 0;
+    height: 100%;
+    background: #1b2340;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-family: 'Comic Sans MS', 'Trebuchet MS', sans-serif;
+    overflow: hidden;
+  }
+  #game-wrap {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 14px;
+    padding: 14px;
+  }
+  canvas {
+    background: #7ec8f2;
+    border-radius: 18px;
+    box-shadow: 0 10px 30px rgba(0,0,0,0.5);
+    width: min(90vw, 800px);
+    height: auto;
+    touch-action: none;
+    cursor: pointer;
+  }
+  #controls {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    width: min(90vw, 800px);
+    user-select: none;
+  }
+  #dpad {
+    display: grid;
+    grid-template-columns: 50px 50px 50px;
+    grid-template-rows: 50px 50px 50px;
+    gap: 4px;
+  }
+  #dpad button { grid-area: auto; }
+  #dpad .up { grid-column: 2; grid-row: 1; }
+  #dpad .left { grid-column: 1; grid-row: 2; }
+  #dpad .right { grid-column: 3; grid-row: 2; }
+  #dpad .down { grid-column: 2; grid-row: 3; }
+  .ctrl-btn {
+    font-size: 22px;
+    border: none;
+    border-radius: 12px;
+    background: #ffffffcc;
+    box-shadow: 0 4px 0 #b5b5b5;
+    color: #333;
+    touch-action: none;
+  }
+  .ctrl-btn:active {
+    box-shadow: 0 1px 0 #b5b5b5;
+    transform: translateY(3px);
+  }
+  #actions {
+    display: flex;
+    gap: 14px;
+  }
+  #actions button {
+    width: 80px;
+    height: 80px;
+    border-radius: 50%;
+    font-size: 30px;
+    border: none;
+    background: linear-gradient(180deg,#ffe27a,#ffb84d);
+    box-shadow: 0 5px 0 #c98a1c;
+    touch-action: none;
+  }
+  #actions button:active {
+    box-shadow: 0 1px 0 #c98a1c;
+    transform: translateY(4px);
+  }
+  #actions .label, #dpadwrap .label {
+    display: block;
+    text-align: center;
+    font-size: 11px;
+    color: #eee;
+    margin-top: 2px;
+  }
+</style>
+</head>
+<body>
+<div id="game-wrap">
+  <canvas id="gameCanvas" width="800" height="600"></canvas>
+  <div id="controls">
+    <div id="dpadwrap">
+      <div id="dpad">
+        <button class="ctrl-btn up" data-key="ArrowUp">⬆️</button>
+        <button class="ctrl-btn left" data-key="ArrowLeft">⬅️</button>
+        <button class="ctrl-btn right" data-key="ArrowRight">➡️</button>
+        <button class="ctrl-btn down" data-key="ArrowDown">⬇️</button>
+      </div>
+      <span class="label">hareket</span>
+    </div>
+    <div>
+      <div id="actions">
+        <button id="markBtn">🐾</button>
+        <button id="barkBtn">📢</button>
+        <button id="dismountBtn">⬇️</button>
+        <button id="houseBtn">🏠</button>
+        <button id="foodBtn">🍖</button>
+        <button id="toiletBtn">🚽</button>
+        <button id="wardrobeBtn">👕</button>
+      </div>
+      <div style="display:flex;justify-content:space-around;flex-wrap:wrap;">
+        <span class="label">iz bırak (M)</span>
+        <span class="label">havla (B)</span>
+        <span class="label">in (N)</span>
+        <span class="label">kulübe (E)</span>
+        <span class="label">ye (Y)</span>
+        <span class="label">tuvalet (T)</span>
+        <span class="label">gardrop (G)</span>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+const canvas = document.getElementById('gameCanvas');
+const ctx = canvas.getContext('2d');
+const W = canvas.width, H = canvas.height;
+
+function clamp(v, min, max) { return Math.max(min, Math.min(max, v)); }
+
+function wrapText(ctx, text, x, y, maxWidth, lineHeight) {
+  const words = text.split(' ');
+  let line = '';
+  const lines = [];
+  for (const w of words) {
+    const test = line + w + ' ';
+    if (ctx.measureText(test).width > maxWidth && line !== '') {
+      lines.push(line);
+      line = w + ' ';
+    } else {
+      line = test;
+    }
+  }
+  lines.push(line);
+  const startY = y - ((lines.length - 1) * lineHeight) / 2;
+  lines.forEach((l, i) => ctx.fillText(l.trim(), x, startY + i * lineHeight));
+}
+
+// ---------- Background: sky+clouds on top half, ground on bottom half ----------
+const HORIZON_Y = H / 2;
+const GROUND_TOP = HORIZON_Y + 20;
+
+const bgClouds = [];
+(function initClouds() {
+  for (let i = 0; i < 9; i++) {
+    bgClouds.push({
+      x: Math.random() * W,
+      y: 45 + Math.random() * (HORIZON_Y - 90),
+      scale: 0.6 + Math.random() * 1.1,
+      drift: 6 + Math.random() * 10,
+      phase: Math.random() * Math.PI * 2
+    });
+  }
+})();
+
+const groundTufts = [];
+(function initGroundTufts() {
+  for (let i = 0; i < 26; i++) {
+    groundTufts.push({
+      x: Math.random() * W,
+      y: HORIZON_Y + 15 + Math.random() * (H - HORIZON_Y - 25)
+    });
+  }
+})();
+
+const stars = [];
+(function initStars() {
+  for (let i = 0; i < 40; i++) {
+    stars.push({
+      x: Math.random() * W,
+      y: 20 + Math.random() * (HORIZON_Y - 40),
+      r: 1 + Math.random() * 1.5,
+      phase: Math.random() * Math.PI * 2
+    });
+  }
+})();
+
+function drawPuffCloud(x, y, scale) {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.scale(scale, scale);
+  ctx.fillStyle = 'rgba(255,255,255,0.95)';
+  const puffs = [[0, 0, 30], [-28, 8, 22], [28, 8, 22], [-12, -14, 20], [14, -14, 20], [0, 12, 26]];
+  for (const [px, py, r] of puffs) {
+    ctx.beginPath();
+    ctx.arc(px, py, r, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.restore();
+}
+
+function drawBackground(t) {
+  const night = state === 'play' && inHouse;
+
+  const skyGrad = ctx.createLinearGradient(0, 0, 0, HORIZON_Y);
+  if (night) {
+    skyGrad.addColorStop(0, '#0b1330');
+    skyGrad.addColorStop(1, '#26315c');
+  } else {
+    skyGrad.addColorStop(0, '#5fb0e8');
+    skyGrad.addColorStop(1, '#bfe4ff');
+  }
+  ctx.fillStyle = skyGrad;
+  ctx.fillRect(0, 0, W, HORIZON_Y);
+
+  if (night) {
+    for (const s of stars) {
+      const twinkle = 0.5 + 0.5 * Math.sin(t / 500 + s.phase);
+      ctx.fillStyle = `rgba(255,255,255,${0.4 + twinkle * 0.6})`;
+      ctx.beginPath();
+      ctx.arc(s.x, s.y, s.r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.fillStyle = '#f2f0e6';
+    ctx.beginPath();
+    ctx.arc(W - 90, 70, 34, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = 'rgba(190,188,176,0.5)';
+    [[W - 100, 60, 6], [W - 80, 80, 4], [W - 95, 85, 3]].forEach(([mx, my, mr]) => {
+      ctx.beginPath();
+      ctx.arc(mx, my, mr, 0, Math.PI * 2);
+      ctx.fill();
+    });
+  } else {
+    ctx.save();
+    const sunGrad = ctx.createRadialGradient(W - 90, 70, 4, W - 90, 70, 50);
+    sunGrad.addColorStop(0, 'rgba(255,247,180,1)');
+    sunGrad.addColorStop(1, 'rgba(255,247,180,0)');
+    ctx.fillStyle = sunGrad;
+    ctx.beginPath();
+    ctx.arc(W - 90, 70, 50, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#ffe066';
+    ctx.beginPath();
+    ctx.arc(W - 90, 70, 28, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+
+    for (const c of bgClouds) {
+      const x = c.x + Math.sin(t / 1000 + c.phase) * c.drift;
+      drawPuffCloud(x, c.y, c.scale);
+    }
+  }
+
+  const groundGrad = ctx.createLinearGradient(0, HORIZON_Y, 0, H);
+  if (night) {
+    groundGrad.addColorStop(0, '#33502f');
+    groundGrad.addColorStop(1, '#1f3320');
+  } else {
+    groundGrad.addColorStop(0, '#8fcf7a');
+    groundGrad.addColorStop(1, '#5ea052');
+  }
+  ctx.fillStyle = groundGrad;
+  ctx.fillRect(0, HORIZON_Y, W, H - HORIZON_Y);
+
+  ctx.strokeStyle = night ? 'rgba(10,25,15,0.35)' : 'rgba(60,110,50,0.35)';
+  ctx.lineWidth = 2;
+  ctx.lineCap = 'round';
+  for (const g of groundTufts) {
+    ctx.beginPath();
+    ctx.moveTo(g.x, g.y);
+    ctx.lineTo(g.x - 3, g.y - 7);
+    ctx.moveTo(g.x, g.y);
+    ctx.lineTo(g.x + 3, g.y - 7);
+    ctx.stroke();
+  }
+}
+
+// ---------- Speech bubble ----------
+function drawBubble(x, y, text) {
+  ctx.font = 'bold 20px sans-serif';
+  const padding = 10;
+  const w = ctx.measureText(text).width + padding * 2;
+  const h = 34;
+  const bx = x - w / 2, by = y - h - 18;
+  ctx.fillStyle = 'white';
+  ctx.strokeStyle = '#333';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.roundRect ? ctx.roundRect(bx, by, w, h, 8) : ctx.rect(bx, by, w, h);
+  ctx.fill();
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.moveTo(x - 8, by + h);
+  ctx.lineTo(x + 8, by + h);
+  ctx.lineTo(x, by + h + 12);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+  ctx.fillStyle = '#333';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(text, x, by + h / 2 + 1);
+}
+
+// ---------- Dog rendering ----------
+const DOG_CONFIGS = {
+  player: {
+    bodyColor: '#f7f5ef',
+    snoutColor: '#ffffff',
+    earColor: '#e6e2d6',
+    earStyle: 'floppy',
+    eyeColor: '#3fcf52',
+    legColor: '#e9e5d8',
+    saddle: false
+  },
+  friend: {
+    bodyColor: '#b9803f',
+    snoutColor: '#3a2a1a',
+    earColor: '#2a1d12',
+    earStyle: 'pointy',
+    eyeColor: '#4a2f12',
+    legColor: '#2a1d12',
+    saddle: true,
+    saddleColor: '#2a1d12'
+  }
+};
+
+function drawShadow(x, y, s) {
+  ctx.save();
+  ctx.fillStyle = 'rgba(20,30,50,0.25)';
+  ctx.beginPath();
+  ctx.ellipse(x, y + 24 * s, 26 * s, 7 * s, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+}
+
+function drawDog(x, y, s, cfg, t, moving, facing, dressed) {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.scale(facing * s, s);
+
+  const swing = moving ? Math.sin(t * 10) * 8 : Math.sin(t * 1.5) * 1;
+
+  ctx.fillStyle = cfg.legColor;
+  ctx.fillRect(-18, 8 + swing * 0.3, 6, 16);
+  ctx.fillRect(11, 8 - swing * 0.3, 6, 16);
+  ctx.fillRect(-14, 8 - swing, 6, 16);
+  ctx.fillRect(15, 8 + swing, 6, 16);
+
+  ctx.strokeStyle = cfg.bodyColor;
+  ctx.lineWidth = 6;
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.moveTo(-20, 0);
+  ctx.quadraticCurveTo(-32, -10 + Math.sin(t * 6) * 4, -27, -20);
+  ctx.stroke();
+
+  ctx.fillStyle = cfg.bodyColor;
+  ctx.beginPath();
+  ctx.ellipse(0, 0, 24, 14, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  if (cfg.saddle) {
+    ctx.fillStyle = cfg.saddleColor;
+    ctx.beginPath();
+    ctx.ellipse(-2, -7, 18, 7, 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  ctx.fillStyle = cfg.bodyColor;
+  ctx.beginPath();
+  ctx.ellipse(22, -6, 12, 10, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.fillStyle = cfg.snoutColor;
+  ctx.beginPath();
+  ctx.ellipse(32, -3, 7, 6, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.fillStyle = '#222';
+  ctx.beginPath();
+  ctx.arc(38, -3, 2.2, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.fillStyle = cfg.earColor;
+  if (cfg.earStyle === 'floppy') {
+    ctx.beginPath();
+    ctx.ellipse(16, -14, 5, 9, -0.3, 0, Math.PI * 2);
+    ctx.fill();
+  } else {
+    ctx.beginPath();
+    ctx.moveTo(13, -14);
+    ctx.lineTo(17, -27);
+    ctx.lineTo(22, -14);
+    ctx.closePath();
+    ctx.fill();
+    ctx.beginPath();
+    ctx.moveTo(24, -14);
+    ctx.lineTo(28, -26);
+    ctx.lineTo(31, -14);
+    ctx.closePath();
+    ctx.fill();
+  }
+
+  ctx.fillStyle = cfg.eyeColor;
+  ctx.beginPath();
+  ctx.arc(26, -8, 2.3, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = '#000';
+  ctx.beginPath();
+  ctx.arc(26.8, -8, 1, 0, Math.PI * 2);
+  ctx.fill();
+
+  if (dressed) {
+    ctx.fillStyle = '#e63946';
+    ctx.beginPath();
+    ctx.ellipse(0, 2, 20, 9, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(-18, -2);
+    ctx.lineTo(18, -2);
+    ctx.stroke();
+
+    ctx.fillStyle = '#f4a300';
+    [-15, -11, 14, 18].forEach((lx) => {
+      ctx.beginPath();
+      ctx.ellipse(lx, 25, 5, 4, 0, 0, Math.PI * 2);
+      ctx.fill();
+    });
+  }
+
+  ctx.restore();
+}
+
+function drawGroundPatch(x, y, rx, ry) {
+  ctx.save();
+  ctx.fillStyle = '#7cb86b';
+  ctx.beginPath();
+  ctx.ellipse(x, y, rx, ry, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.fillStyle = '#8fcf7a';
+  ctx.beginPath();
+  ctx.ellipse(x, y - ry * 0.15, rx * 0.9, ry * 0.75, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.strokeStyle = '#5ea052';
+  ctx.lineWidth = 2;
+  ctx.lineCap = 'round';
+  for (let i = 0; i < 12; i++) {
+    const gx = x + Math.sin(i * 2.1) * rx * 0.8;
+    const gy = y - ry * 0.2 + Math.cos(i * 1.7) * ry * 0.4;
+    ctx.beginPath();
+    ctx.moveTo(gx, gy);
+    ctx.lineTo(gx - 3, gy - 8);
+    ctx.moveTo(gx, gy);
+    ctx.lineTo(gx + 3, gy - 7);
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
+function drawFoodBowl(x, y) {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.fillStyle = 'rgba(20,30,50,0.2)';
+  ctx.beginPath();
+  ctx.ellipse(0, 12, 24, 7, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = '#c0392b';
+  ctx.beginPath();
+  ctx.ellipse(0, 0, 24, 11, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = '#8a5a2b';
+  ctx.beginPath();
+  ctx.ellipse(0, -2, 17, 6, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = '#6b4423';
+  [[-7, -3], [0, -4], [7, -3], [-3, -1], [4, -1]].forEach(([dx, dy]) => {
+    ctx.beginPath();
+    ctx.arc(dx, dy, 2, 0, Math.PI * 2);
+    ctx.fill();
+  });
+  ctx.restore();
+}
+
+function drawWardrobe(x, y) {
+  ctx.save();
+  ctx.translate(x, y);
+
+  ctx.fillStyle = 'rgba(20,30,50,0.2)';
+  ctx.beginPath();
+  ctx.ellipse(0, 34, 30, 8, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.fillStyle = '#7a4a2b';
+  ctx.fillRect(-26, -46, 52, 80);
+
+  ctx.strokeStyle = 'rgba(0,0,0,0.3)';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(0, -46);
+  ctx.lineTo(0, 34);
+  ctx.stroke();
+  ctx.strokeStyle = 'rgba(0,0,0,0.2)';
+  ctx.strokeRect(-22, -42, 18, 72);
+  ctx.strokeRect(4, -42, 18, 72);
+
+  ctx.fillStyle = '#f0d78c';
+  ctx.beginPath();
+  ctx.arc(-4, -4, 3, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.beginPath();
+  ctx.arc(4, -4, 3, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.font = '20px serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('👕', 0, -58);
+
+  ctx.restore();
+}
+
+function drawToiletSpot(x, y) {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.fillStyle = '#c9b183';
+  ctx.beginPath();
+  ctx.ellipse(0, 14, 30, 10, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.fillStyle = '#7a5230';
+  ctx.fillRect(-3, -34, 6, 30);
+  ctx.fillStyle = '#a5652f';
+  ctx.beginPath();
+  ctx.roundRect ? ctx.roundRect(-16, -46, 32, 16, 4) : ctx.rect(-16, -46, 32, 16);
+  ctx.fill();
+  ctx.font = '16px serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('🐾', 0, -38);
+  ctx.restore();
+}
+
+function drawDoghouse(x, y) {
+  ctx.save();
+  ctx.translate(x, y);
+
+  ctx.fillStyle = 'rgba(20,30,50,0.25)';
+  ctx.beginPath();
+  ctx.ellipse(0, 46, 50, 12, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.fillStyle = '#a5652f';
+  ctx.fillRect(-40, -10, 80, 50);
+  ctx.strokeStyle = 'rgba(0,0,0,0.15)';
+  ctx.lineWidth = 2;
+  for (let i = -32; i < 40; i += 16) {
+    ctx.beginPath();
+    ctx.moveTo(i, -10);
+    ctx.lineTo(i, 40);
+    ctx.stroke();
+  }
+
+  ctx.fillStyle = '#8c3b2e';
+  ctx.beginPath();
+  ctx.moveTo(-50, -10);
+  ctx.lineTo(0, -46);
+  ctx.lineTo(50, -10);
+  ctx.closePath();
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(255,255,255,0.25)';
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.moveTo(0, -46);
+  ctx.lineTo(0, -10);
+  ctx.stroke();
+
+  ctx.fillStyle = '#2a1a10';
+  ctx.beginPath();
+  ctx.moveTo(-16, 40);
+  ctx.lineTo(-16, 6);
+  ctx.arc(0, 6, 16, Math.PI, 0, false);
+  ctx.lineTo(16, 40);
+  ctx.closePath();
+  ctx.fill();
+
+  ctx.font = '16px serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('🐾', 0, -20);
+
+  ctx.restore();
+}
+
+// ---------- Story ----------
+const introSlides = [
+  { emoji: '🐕', text: 'Bir zamanlar küçük, beyaz, yeşil gözlü bir köpek vardı.' },
+  { emoji: '❤️', text: 'Sahibiyle çok mutluydu, hep birlikte oynarlardı.' },
+  { emoji: '📈', text: 'Ama zaman geçti ve sahibi büyüdü...' },
+  { emoji: '💔', text: '...artık köpeğe ihtiyacı kalmadı ve onu evden kovdu.' },
+  { emoji: '🚗', text: 'Köpek yapayalnız sokaklarda kaldı ve bir araba ona çarptı.' },
+  { emoji: '☁️', text: 'Gözlerini açtığında yumuşacık bulutların üstündeydi...' },
+  { emoji: '🌈', text: 'Köpek cennetine hoş geldin!' }
+];
+
+// ---------- Game state ----------
+let state = 'title'; // title, story, play, win
+let storyIndex = 0;
+const keys = {};
+
+const player = { x: W / 2, y: GROUND_TOP + 60, barkTimer: 0, speed: 230, facing: 1, moving: false };
+const friend = {
+  x: W - 120, y: GROUND_TOP + 60, vx: 0, vy: 0, changeDirTimer: 0,
+  speed: 75, calledTimer: 0, barkTimer: 0, facing: -1, moving: false
+};
+const RIDE_SPEED = 260;
+let markers = [];
+const MAX_MARKERS = 40;
+let mounted = false;
+let celebrateTimer = 0;
+let remountCooldown = 0;
+const doghouse = { x: 120, y: 480 };
+const HOUSE_RANGE = 70;
+let inHouse = false;
+
+const foodBowl = { x: 300, y: 520 };
+const toiletSpot = { x: 480, y: 520 };
+const wardrobe = { x: 600, y: 500 };
+const INTERACT_RANGE = 55;
+let needPotty = false;
+let eatTimer = 0;
+let reliefTimer = 0;
+let noNeedTimer = 0;
+let dressed = false;
+let dressTimer = 0;
+let dressMessage = '';
+
+function resetGame() {
+  player.x = W / 2; player.y = GROUND_TOP + 60;
+  player.barkTimer = 0;
+  friend.x = 80 + Math.random() * (W - 160);
+  friend.y = GROUND_TOP + Math.random() * (H - 30 - GROUND_TOP);
+  friend.vx = 0; friend.vy = 0; friend.changeDirTimer = 0; friend.calledTimer = 0; friend.barkTimer = 0;
+  markers = [];
+  mounted = false;
+  celebrateTimer = 0;
+  remountCooldown = 0;
+  inHouse = false;
+  needPotty = false;
+  eatTimer = 0; reliefTimer = 0; noNeedTimer = 0;
+  dressed = false;
+  dressTimer = 0;
+  state = 'play';
+}
+
+function dropMark() {
+  if (state !== 'play') return;
+  markers.push({ x: player.x, y: player.y });
+  if (markers.length > MAX_MARKERS) markers.shift();
+}
+
+function bark() {
+  if (state !== 'play') return;
+  player.barkTimer = 1.0;
+  playWoof();
+  if (mounted) { friend.barkTimer = 1.0; return; }
+  friend.barkTimer = 1.0;
+  const dist = Math.hypot(friend.x - player.x, friend.y - player.y);
+  friend.calledTimer = dist / (friend.speed * 2.6) + 0.6;
+}
+
+function dismount() {
+  if (state !== 'play' || !mounted) return;
+  mounted = false;
+  remountCooldown = 1.0;
+  player.x = clamp(friend.x - friend.facing * 90, 30, W - 30);
+  player.y = friend.y;
+  player.facing = friend.facing;
+}
+
+function toggleHouse() {
+  if (state !== 'play' || mounted) return;
+  if (inHouse) {
+    inHouse = false;
+    player.x = doghouse.x;
+    player.y = doghouse.y + 55;
+  } else if (Math.hypot(player.x - doghouse.x, player.y - doghouse.y) < HOUSE_RANGE) {
+    inHouse = true;
+    player.x = doghouse.x;
+    player.y = doghouse.y;
+  }
+}
+
+function eatFood() {
+  if (state !== 'play' || mounted || inHouse) return;
+  if (Math.hypot(player.x - foodBowl.x, player.y - foodBowl.y) < INTERACT_RANGE) {
+    needPotty = true;
+    eatTimer = 1.2;
+  }
+}
+
+function toggleWardrobe() {
+  if (state !== 'play' || mounted || inHouse) return;
+  if (Math.hypot(player.x - wardrobe.x, player.y - wardrobe.y) < INTERACT_RANGE) {
+    dressed = !dressed;
+    dressTimer = 1.2;
+    dressMessage = dressed ? 'Şıklığa bak! 🧥👢' : 'Kıyafetleri çıkardım';
+  }
+}
+
+let audioCtx = null;
+function playPiirt() {
+  if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+  if (audioCtx.state === 'suspended') audioCtx.resume();
+  const now = audioCtx.currentTime;
+  const dur = 0.45;
+
+  const osc = audioCtx.createOscillator();
+  osc.type = 'square';
+  osc.frequency.setValueAtTime(140, now);
+  osc.frequency.exponentialRampToValueAtTime(50, now + dur);
+
+  const gain = audioCtx.createGain();
+  gain.gain.setValueAtTime(0.0001, now);
+  gain.gain.exponentialRampToValueAtTime(0.3, now + 0.03);
+  gain.gain.exponentialRampToValueAtTime(0.0001, now + dur);
+
+  osc.connect(gain);
+  gain.connect(audioCtx.destination);
+  osc.start(now);
+  osc.stop(now + dur + 0.05);
+}
+
+function playWoof() {
+  if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+  if (audioCtx.state === 'suspended') audioCtx.resume();
+  const now = audioCtx.currentTime;
+  [0, 0.14].forEach((offset) => {
+    const start = now + offset;
+    const dur = 0.11;
+    const osc = audioCtx.createOscillator();
+    osc.type = 'sawtooth';
+    osc.frequency.setValueAtTime(320, start);
+    osc.frequency.exponentialRampToValueAtTime(180, start + dur);
+
+    const gain = audioCtx.createGain();
+    gain.gain.setValueAtTime(0.0001, start);
+    gain.gain.exponentialRampToValueAtTime(0.25, start + 0.02);
+    gain.gain.exponentialRampToValueAtTime(0.0001, start + dur);
+
+    osc.connect(gain);
+    gain.connect(audioCtx.destination);
+    osc.start(start);
+    osc.stop(start + dur + 0.02);
+  });
+}
+
+function useToilet() {
+  if (state !== 'play' || mounted || inHouse) return;
+  if (Math.hypot(player.x - toiletSpot.x, player.y - toiletSpot.y) < INTERACT_RANGE) {
+    if (needPotty) {
+      needPotty = false;
+      reliefTimer = 1.2;
+      playPiirt();
+    } else {
+      noNeedTimer = 1.0;
+    }
+  }
+}
+
+function advance() {
+  if (state === 'title') { state = 'story'; storyIndex = 0; }
+  else if (state === 'story') {
+    storyIndex++;
+    if (storyIndex >= introSlides.length) resetGame();
+  }
+}
+
+canvas.addEventListener('click', advance);
+window.addEventListener('keydown', (e) => {
+  if (state === 'title' || state === 'story') {
+    if (e.code === 'Space' || e.code === 'Enter') advance();
+    return;
+  }
+  keys[e.code] = true;
+  if (e.code === 'KeyM') dropMark();
+  if (e.code === 'KeyB') bark();
+  if (e.code === 'KeyN') dismount();
+  if (e.code === 'KeyE') toggleHouse();
+  if (e.code === 'KeyY') eatFood();
+  if (e.code === 'KeyT') useToilet();
+  if (e.code === 'KeyG') toggleWardrobe();
+});
+window.addEventListener('keyup', (e) => { keys[e.code] = false; });
+
+// on-screen dpad
+document.querySelectorAll('#dpad .ctrl-btn').forEach(btn => {
+  const k = btn.dataset.key;
+  const down = (ev) => { ev.preventDefault(); keys[k] = true; };
+  const up = (ev) => { ev.preventDefault(); keys[k] = false; };
+  btn.addEventListener('pointerdown', down);
+  btn.addEventListener('pointerup', up);
+  btn.addEventListener('pointerleave', up);
+  btn.addEventListener('pointercancel', up);
+});
+document.getElementById('markBtn').addEventListener('click', dropMark);
+document.getElementById('barkBtn').addEventListener('click', bark);
+document.getElementById('dismountBtn').addEventListener('click', dismount);
+document.getElementById('houseBtn').addEventListener('click', toggleHouse);
+document.getElementById('foodBtn').addEventListener('click', eatFood);
+document.getElementById('toiletBtn').addEventListener('click', useToilet);
+document.getElementById('wardrobeBtn').addEventListener('click', toggleWardrobe);
+
+// ---------- Update ----------
+function update(dt) {
+  if (state !== 'play') return;
+
+  let mx = 0, my = 0;
+  if (keys['ArrowUp'] || keys['KeyW']) my -= 1;
+  if (keys['ArrowDown'] || keys['KeyS']) my += 1;
+  if (keys['ArrowLeft'] || keys['KeyA']) mx -= 1;
+  if (keys['ArrowRight'] || keys['KeyD']) mx += 1;
+  const moving = mx !== 0 || my !== 0;
+  const len = moving ? Math.hypot(mx, my) : 1;
+
+  if (mounted) {
+    if (moving) {
+      friend.x = clamp(friend.x + (mx / len) * RIDE_SPEED * dt, 30, W - 30);
+      friend.y = clamp(friend.y + (my / len) * RIDE_SPEED * dt, GROUND_TOP, H - 30);
+      if (mx !== 0) friend.facing = mx > 0 ? 1 : -1;
+    }
+    friend.moving = moving;
+    player.x = friend.x;
+    player.y = friend.y - 36;
+    player.facing = friend.facing;
+    player.moving = moving;
+  } else {
+    if (inHouse) {
+      player.moving = false;
+    } else {
+      if (moving) {
+        player.x = clamp(player.x + (mx / len) * player.speed * dt, 30, W - 30);
+        player.y = clamp(player.y + (my / len) * player.speed * dt, GROUND_TOP, H - 30);
+        if (mx !== 0) player.facing = mx > 0 ? 1 : -1;
+      }
+      player.moving = moving;
+    }
+
+    friend.changeDirTimer -= dt;
+    if (friend.changeDirTimer <= 0 && friend.calledTimer <= 0) {
+      const angle = Math.random() * Math.PI * 2;
+      friend.vx = Math.cos(angle);
+      friend.vy = Math.sin(angle);
+      friend.changeDirTimer = 1 + Math.random() * 2;
+    }
+
+    let curSpeed = friend.speed;
+    if (friend.calledTimer > 0) {
+      const dx = player.x - friend.x, dy = player.y - friend.y;
+      const d = Math.hypot(dx, dy) || 1;
+      friend.vx = dx / d; friend.vy = dy / d;
+      curSpeed = friend.speed * 2.6;
+      friend.calledTimer -= dt;
+    }
+    friend.x += friend.vx * curSpeed * dt;
+    friend.y += friend.vy * curSpeed * dt;
+    if (friend.x < 30 || friend.x > W - 30) friend.vx *= -1;
+    if (friend.y < GROUND_TOP || friend.y > H - 30) friend.vy *= -1;
+    friend.x = clamp(friend.x, 30, W - 30);
+    friend.y = clamp(friend.y, GROUND_TOP, H - 30);
+    friend.moving = true;
+    if (Math.abs(friend.vx) > 0.05) friend.facing = friend.vx > 0 ? 1 : -1;
+
+    const dist = Math.hypot(player.x - friend.x, player.y - friend.y);
+    if (dist < 45 && remountCooldown <= 0 && !inHouse) {
+      mounted = true;
+      celebrateTimer = 2.5;
+      friend.calledTimer = 0;
+      friend.vx = 0; friend.vy = 0;
+    }
+  }
+
+  if (player.barkTimer > 0) player.barkTimer -= dt;
+  if (friend.barkTimer > 0) friend.barkTimer -= dt;
+  if (celebrateTimer > 0) celebrateTimer -= dt;
+  if (remountCooldown > 0) remountCooldown -= dt;
+  if (eatTimer > 0) eatTimer -= dt;
+  if (reliefTimer > 0) reliefTimer -= dt;
+  if (noNeedTimer > 0) noNeedTimer -= dt;
+  if (dressTimer > 0) dressTimer -= dt;
+}
+
+// ---------- Render ----------
+function drawPanel(cb) {
+  ctx.fillStyle = 'rgba(255,255,255,0.9)';
+  const w = 620, h = 320, x = (W - w) / 2, y = (H - h) / 2;
+  ctx.beginPath();
+  ctx.roundRect ? ctx.roundRect(x, y, w, h, 20) : ctx.rect(x, y, w, h);
+  ctx.fill();
+  cb(x, y, w, h);
+}
+
+function render(t) {
+  drawBackground(t);
+
+  if (state === 'play') {
+    drawGroundPatch(doghouse.x, doghouse.y + 44, 95, 28);
+    drawDoghouse(doghouse.x, doghouse.y);
+    drawFoodBowl(foodBowl.x, foodBowl.y);
+    drawToiletSpot(toiletSpot.x, toiletSpot.y);
+    drawWardrobe(wardrobe.x, wardrobe.y);
+
+    for (const m of markers) {
+      ctx.font = '26px serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('🐾', m.x, m.y);
+    }
+
+    const tSec = t / 1000;
+    drawShadow(friend.x, friend.y, 1.5);
+    drawDog(friend.x, friend.y, 1.5, DOG_CONFIGS.friend, tSec, friend.moving, friend.facing);
+    if (friend.barkTimer > 0) drawBubble(friend.x, friend.y - 46, 'Hav! Hav!');
+
+    if (inHouse) {
+      drawBubble(doghouse.x, doghouse.y - 40, 'Zzz... 🏠');
+    } else {
+      if (!mounted) drawShadow(player.x, player.y, 1);
+      drawDog(player.x, player.y, 1, DOG_CONFIGS.player, tSec, player.moving, player.facing, dressed);
+      if (player.barkTimer > 0) drawBubble(player.x, player.y - 34, 'Hav! Hav!');
+      if (eatTimer > 0) drawBubble(player.x, player.y - 34, 'Mmm! 🍖');
+      if (reliefTimer > 0) drawBubble(player.x, player.y - 34, 'Ahh! 😌');
+      if (noNeedTimer > 0) drawBubble(player.x, player.y - 34, 'Şimdi lazım değil');
+      if (dressTimer > 0) drawBubble(player.x, player.y - 34, dressMessage);
+
+      if (Math.hypot(player.x - foodBowl.x, player.y - foodBowl.y) < INTERACT_RANGE) {
+        drawBubble(foodBowl.x, foodBowl.y - 26, 'Y: ye');
+      }
+      if (Math.hypot(player.x - toiletSpot.x, player.y - toiletSpot.y) < INTERACT_RANGE) {
+        drawBubble(toiletSpot.x, toiletSpot.y - 50, 'T: tuvalete git');
+      }
+      if (Math.hypot(player.x - wardrobe.x, player.y - wardrobe.y) < INTERACT_RANGE) {
+        drawBubble(wardrobe.x, wardrobe.y - 66, 'G: giyin/çıkar');
+      }
+
+      if (needPotty) {
+        ctx.font = '26px serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText('💧', player.x, player.y - 46 + Math.sin(tSec * 4) * 4);
+      }
+    }
+
+    ctx.fillStyle = 'rgba(0,0,0,0.35)';
+    ctx.fillRect(0, 0, W, 46);
+    ctx.fillStyle = 'white';
+    ctx.font = 'bold 16px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText(
+      mounted
+        ? 'Arkadaşının sırtındasın! Yön tuşları: birlikte gezin   |   B / 📢: havla   |   N / ⬇️: in'
+        : inHouse
+          ? 'Kulübenin içindesin! E / 🏠: dışarı çık'
+          : 'Yön tuşları: hareket   |   M: iz bırak   |   B: havla   |   E: kulübe   |   Y/T: mama, tuvalet   |   G: gardrop',
+      W / 2, 24
+    );
+
+    if (celebrateTimer > 0) {
+      ctx.save();
+      ctx.globalAlpha = Math.min(1, celebrateTimer);
+      ctx.fillStyle = 'rgba(255,255,255,0.95)';
+      const tw = 500, th = 60, tx = (W - tw) / 2, ty = 56;
+      ctx.beginPath();
+      ctx.roundRect ? ctx.roundRect(tx, ty, tw, th, 14) : ctx.rect(tx, ty, tw, th);
+      ctx.fill();
+      ctx.fillStyle = '#2b2b40';
+      ctx.font = 'bold 18px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('Arkadaşını buldun! Artık sırtına binebilirsin! 🐕🐺✨', W / 2, ty + th / 2);
+      ctx.restore();
+    }
+  }
+
+  if (state === 'title') {
+    drawPanel((x, y, w, h) => {
+      ctx.fillStyle = '#2b2b40';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.font = 'bold 46px sans-serif';
+      ctx.fillText('A Sad Dog Life', W / 2, y + 100);
+      ctx.font = '22px sans-serif';
+      ctx.fillText('bir köpeğin hikayesi 🐾', W / 2, y + 150);
+      ctx.font = '70px serif';
+      ctx.fillText('🐕☁️🐕‍🦺', W / 2, y + 210);
+      const blink = 0.5 + 0.5 * Math.sin(Date.now() / 300);
+      ctx.fillStyle = `rgba(43,43,64,${0.4 + blink * 0.6})`;
+      ctx.font = 'bold 18px sans-serif';
+      ctx.fillText('Başlamak için tıkla ya da boşluk tuşuna bas', W / 2, y + 270);
+    });
+  }
+
+  if (state === 'story') {
+    const slide = introSlides[storyIndex];
+    drawPanel((x, y, w, h) => {
+      ctx.fillStyle = '#2b2b40';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.font = '80px serif';
+      ctx.fillText(slide.emoji, W / 2, y + 90);
+      ctx.font = '24px sans-serif';
+      wrapText(ctx, slide.text, W / 2, y + 175, w - 80, 32);
+      ctx.font = '16px sans-serif';
+      ctx.fillStyle = '#666';
+      ctx.fillText('devam etmek için tıkla ▶', W / 2, y + h - 30);
+    });
+  }
+}
+
+// ---------- Main loop ----------
+let lastTime = null;
+function loop(ts) {
+  if (lastTime === null) lastTime = ts;
+  const dt = Math.min((ts - lastTime) / 1000, 0.05);
+  lastTime = ts;
+  update(dt);
+  render(ts);
+  requestAnimationFrame(loop);
+}
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>
